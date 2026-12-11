@@ -1,16 +1,17 @@
 name: Doomsday ticket monitor
 
+# Manual only. GitHub-hosted runners (Microsoft US IPs) get HTTP 403 from both District and
+# BookMyShow (verified 2026-12-11), so the monitor runs on the Mac instead (see README) and
+# the Watchdog workflow alerts if it goes quiet. Kept for re-testing runner access: run with
+# dry_run + once + target_dates. Don't run it non-dry while the Mac monitor is active
+# (both would write the `state` branch and poll Telegram).
 on:
-  schedule:
-    # Keep-alive only: each run loops for ~50 min with its own 5-minute scrape cadence.
-    # The concurrency group below keeps one run active and at most one queued behind it.
-    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
         description: "Smoke test: print alerts instead of sending; don't touch state"
         type: boolean
-        default: false
+        default: true
       once:
         description: "Run a single scrape cycle and exit"
         type: boolean

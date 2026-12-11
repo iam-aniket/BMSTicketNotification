@@ -4,14 +4,21 @@ Sends a Telegram alert as soon as **Avengers: Doomsday** shows (any format or la
 **PVR: Nexus (Formerly Forum), Koramangala, Bengaluru** on **District** or **BookMyShow**, for
 **Dec 21–27, 2026**. **Dec 25–27** alerts keep repeating until you acknowledge them.
 
-It runs entirely free: public-repo **GitHub Actions** for compute, the **Telegram Bot API** for
-alerts, and a git branch for state.
+It costs nothing to run. The monitor runs on **your Mac**, the **Telegram Bot API** delivers the
+alerts, and a free **GitHub Actions** watchdog tells you if the Mac stops checking.
+
+> **Why not run it all on GitHub Actions?** Tested on 2026-12-11, GitHub's hosted runners
+> (Microsoft US IPs, on Linux x64/ARM and Windows) got **HTTP 403** from both sites, whatever
+> browser profile was used. District's Akamai denies them, and BookMyShow shows Cloudflare's
+> "Attention Required" block page. The block is by IP address, so code changes can't fix it.
+> A home IP in India works fine.
 
 ```
-cron */10 (keep-alive) ─▶ Actions job (~50 min loop, one at a time via `concurrency`)
+Mac (LaunchAgent, home IP) ─ loop:
    every ~1 min : Telegram long-poll  →  /ack + ✅ button handling, escalation reminders
    every 5 min  : District (CD1022297) + BookMyShow (PVFF)  →  diff vs state  →  Telegram
-   on change    : state.json  →  git push to branch `state`
+   every 10 min : state.json heartbeat  →  force-push to branch `state` (always one commit)
+GitHub Actions "Watchdog" (cron every ~20 min): reads `state` → Telegram 🛑 if the Mac went quiet
 ```
 
 ## How detection works
@@ -86,43 +93,45 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
   --target-dates 2026-12-19 --priority-dates 2026-12-19 --duration 5m
 ```
 
-### 3. Deploy on GitHub Actions
+### 3. Publish to GitHub (for the watchdog)
 1. Create a **public** repo; public repos get unlimited free Actions minutes. Then push:
    ```bash
+   gh repo create <you>/BMSTicketNotification --public
    git remote add origin https://github.com/<you>/BMSTicketNotification.git
-   git push -u origin main
    ```
-2. Under **Settings → Secrets and variables → Actions → New repository secret**, add:
-   - `TELEGRAM_BOT_TOKEN`
-   - `TELEGRAM_CHAT_ID`
-
+2. Set the secrets straight from `.env`, without retyping them:
+   ```bash
+   gh secret set -f .env
+   ```
    Public-repo logs are public, but secrets are masked and the code never prints them.
-3. Run a smoke test from **Actions → Doomsday ticket monitor → Run workflow** with these inputs:
-   - `dry_run` ✅
-   - `once` ✅
-   - `target_dates` = `2026-12-17..2026-12-20`
+3. Push with `git push -u origin main`. The **Watchdog** and **Tests** workflows then run
+   automatically.
 
-   The log should show `district: ok … doomsday={…}` and `bms: ok …`.
-   - If BMS shows `FAIL blocked`, GitHub's runner IPs are being challenged. District alone is
-     enough (same inventory). To silence the BMS failure alerts, set `sites: [district]` in
-     `config.yaml`.
-4. Start it: run the workflow once with the defaults, or wait for the cron. You'll get
-   🟢 *Monitor started*, and from then on a run is always active or queued.
+### 4. Run on your Mac
+```bash
+./scripts/mac-install.sh     # installs + starts the LaunchAgent "com.doomsday-monitor"
+tail -f logs/monitor.log     # watch it work
+./scripts/mac-uninstall.sh   # stop + remove (also disable the Watchdog workflow afterwards)
+```
+- **What the LaunchAgent does:** it starts at login and restarts after a crash. It runs under
+  `caffeinate -is`, which blocks idle sleep, and blocks system sleep while on power.
+- **Keep the Mac plugged in, online, and with the lid open.** Closing the lid sleeps a MacBook
+  unless an external display is attached. If the Mac sleeps or goes offline, you get a 🛑 from the
+  Watchdog within ~25–45 min.
+- **State:** `state.json` lives in `.state/`, a worktree of the `state` branch. It's pushed on
+  every alert or acknowledgement and every 10 min as a heartbeat. Only one monitor may run at a
+  time; for example, don't also run `monitor.main` in a terminal.
 
-**Stopping:** **Actions → Doomsday ticket monitor → ⋯ → Disable workflow**. It also disables itself
-after `end_at` (Dec 27, 23:59 IST).
+**Re-testing GitHub's runners:** the **Doomsday ticket monitor** workflow is manual-only and
+defaults to a dry run. Run it with `once` ✅ and `target_dates` = `2026-12-17..2026-12-20`. If the
+log ever shows `district: ok … doomsday={…}`, the sites have stopped blocking GitHub.
 
-**State:** `state.json` lives on the `state` branch and is committed only when something changes.
-To start fresh, delete that branch.
+### 5. Optional: extra dead-man switch (healthchecks.io, free)
+1. Create a check with **period 5 min** and **grace 15 min**, and add its Telegram integration.
+2. Put `HEALTHCHECK_URL=https://hc-ping.com/<uuid>` in `.env`.
+3. Re-run `./scripts/mac-install.sh`.
 
-### 4. Optional: dead-man switch (free)
-If GitHub Actions stalls entirely, the monitor can't tell you. To cover that:
-1. Create a free check at [healthchecks.io](https://healthchecks.io) with **period 5 min** and
-   **grace 15 min**.
-2. Add its **Telegram integration**.
-3. Save the ping URL (`https://hc-ping.com/<uuid>`) as the repo secret `HEALTHCHECK_URL`.
-
-Every cycle pings it, or pings `/fail` when both sites fail, so you're told whenever pings stop.
+Every cycle pings it, or pings `/fail` when both sites fail.
 
 ## Configuration (`config.yaml`)
 
@@ -130,38 +139,35 @@ Every cycle pings it, or pings `/fail` when both sites fail, so you're told when
 |---|---|---|
 | `dates.watch` / `dates.priority` | 21–27 Dec / 25–27 Dec | Dates to monitor; priority dates escalate until acknowledged |
 | `languages` | all four | Language filter; formats are never filtered |
-| `sites` | `[district, bms]` | Drop `bms` if Cloudflare blocks GitHub's IPs |
+| `sites` | `[district, bms]` | Sites to check (either alone is enough: same PVR inventory) |
 | `cadence.scrape_every_s` / `jitter_s` | 300 / 30 | Scrape cycle interval, ± jitter |
 | `cadence.request_gap_s` | `[3, 7]` | Random pause between requests to one site |
 | `cadence.tick_s` | 55 | Telegram long-poll length (acknowledgement latency) |
 | `escalation.*` | 120 s, 60 min, 900 s | Reminder cadence (fast phase, then slow) |
 | `health.fail_cycles_before_alert` | 3 | Consecutive failed cycles before ⚠️ |
-| `end_at` | 2026-12-27 23:59 IST | Exit and disable the workflow |
+| `end_at` | 2026-12-27 23:59 IST | The monitor exits after this; the watchdog goes quiet |
 
 The movie and venue IDs were verified live on 2026-12-11. If a site re-IDs the venue, the parser
 fails loudly (⚠️ alert) instead of silently missing an opening. To find new IDs:
 - **BMS:** the venue code is the segment after `/buytickets/` in the cinema page URL.
 - **District:** the cinema ID is the number after `CD` in the cinema page URL.
 
-## Contingency: run on your Mac (or Android Termux) instead
-
-If GitHub's IPs get blocked, run the same code from a residential IP. Don't run it in two places at
-once with the same bot: both pollers would get Telegram `409 Conflict` and alerts would be duplicated.
+## Alternative host: Android (Termux)
+A phone on charge and Wi-Fi also has a home or mobile IP that works. First stop the Mac monitor:
+two pollers sharing one bot get Telegram `409 Conflict`. Then run:
 ```bash
-# Disable the GitHub workflow first, then (keeps the Mac awake while it runs):
-caffeinate -i .venv/bin/python -m monitor.main --duration 400h
+pkg install python git && termux-wake-lock
+# clone the repo, create .venv, copy .env, then:
+python -m monitor.main --duration 1000h
 ```
-On Termux, run `pkg install python git`, `termux-wake-lock`, and then the same command without
-`caffeinate`.
 
 ## Risks and limits
+- **Your Mac must stay awake and online.** The Watchdog catches sleep and outages, but it can't
+  fix them.
 - **Bot protection can tighten at any time.**
-  - BMS already needs TLS impersonation.
-  - Health alerts and the daily heartbeat make sure a blocked monitor never fails silently.
+  - BMS already needs TLS impersonation, and datacenter IPs are blocked outright.
+  - Health alerts, the daily heartbeat and the Watchdog make sure failures are never silent.
 - **Rate limits.** The monitor stays near 1–2 requests/min per site, with jitter and no retry storms.
   A 403 or 429 ends that site's cycle.
-- **Cron isn't exact.** GitHub's cron isn't punctual, but the looped job plus the `concurrency`
-  queue gives a steady 5-minute cadence.
-- **Terms of service.** GitHub Actions is meant for software workflows, and the ticketing sites
-  discourage automation. This is a personal, low-rate, time-boxed monitor that only reads public
-  pages. It never books, logs in, or solves captchas.
+- **Terms of service.** The ticketing sites discourage automation. This is a personal, low-rate,
+  time-boxed monitor that only reads public pages. It never books, logs in, or solves captchas.

@@ -94,7 +94,11 @@ class StateStore:
         return True
 
     def push(self, message: str) -> bool:
-        """Commit state.json in its (worktree) directory and push HEAD to the `state` branch."""
+        """Commit state.json in its (worktree) dir and force-push it as the single commit of `state`.
+
+        Amending keeps the state branch at one commit even with frequent heartbeat pushes.
+        Only one writer (the Mac or a GitHub Actions run) may be active at a time.
+        """
         if not self.git_push:
             return False
         cwd = str(self.path.parent)
@@ -105,12 +109,13 @@ class StateStore:
         git("add", self.path.name)
         if git("diff", "--cached", "--quiet").returncode == 0:
             return False
-        commit = git("commit", "-q", "-m", message)
+        has_head = git("rev-parse", "--verify", "-q", "HEAD").returncode == 0
+        commit = git("commit", "-q", *(["--amend"] if has_head else []), "-m", message)
         if commit.returncode != 0:
             self.log(f"state: git commit failed: {commit.stderr.strip()[:200]}")
             return False
         for _ in range(2):
-            pushed = git("push", "-q", "origin", "HEAD:refs/heads/state")
+            pushed = git("push", "-q", "--force", "origin", "HEAD:refs/heads/state")
             if pushed.returncode == 0:
                 return True
             self.log(f"state: git push failed: {pushed.stderr.strip()[:200]}")

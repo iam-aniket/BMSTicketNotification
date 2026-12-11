@@ -60,7 +60,9 @@ class Runner:
         self.tg = tg
         self.sites = sites
         self.args = args
-        self.meaningful = False  # state change worth a git push
+        self.meaningful = False  # state change worth an immediate git push
+        self.unpushed = False
+        self.last_push = 0.0
 
     # -- helpers -----------------------------------------------------------
     RETRY_KINDS = {"OPENED", "NEW_FORMAT", "SITE_DEGRADED"}
@@ -89,10 +91,14 @@ class Runner:
         self.state["outbox"] = box[-30:]
 
     def persist(self, final: bool = False) -> None:
-        changed = self.store.save(self.state)
-        if (changed or final) and (self.meaningful or final):
+        if self.store.save(self.state):
+            self.unpushed = True
+        heartbeat_due = time.monotonic() - self.last_push >= getattr(self.args, "push_every", 600)
+        if self.unpushed and (self.meaningful or final or heartbeat_due):
             if self.store.push(f"state: {ts(now_ist())}"):
                 log("state: pushed")
+            self.last_push = time.monotonic()
+            self.unpushed = False
             self.meaningful = False
 
     # -- one scrape cycle ----------------------------------------------------
@@ -204,6 +210,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--once", action="store_true", help="run a single scrape cycle and exit")
     p.add_argument("--dry-run", action="store_true", help="print notifications instead of sending")
     p.add_argument("--git-push", action="store_true", help="commit+push state.json to the `state` branch")
+    p.add_argument("--push-every", type=parse_duration, default=parse_duration("10m"),
+                   help="heartbeat push interval with --git-push (watchdog reads it), e.g. 10m")
     p.add_argument("--target-dates", help="override watch dates, e.g. 2026-12-17..2026-12-20")
     p.add_argument("--priority-dates", help="override priority dates (subset of watch dates)")
     p.add_argument("--sites", help="comma list: district,bms")
