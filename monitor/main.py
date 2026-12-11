@@ -148,10 +148,17 @@ class Runner:
             log(f"healthcheck: ping failed ({type(exc).__name__})")
 
     MIN_MANUAL_GAP_S = 60  # /check never hits the sites more than once a minute
+    POLL_CHUNK_S = 5       # Python only handles signals between C calls: keep each long-poll short so a
+                           # GitHub cancel (SIGINT, then kill ~7.5 s later) still saves state
 
     def poll_telegram(self, wait: float) -> None:
-        offset = int((self.state.get("telegram") or {}).get("offset") or 0)
-        updates = self.tg.get_updates(offset, wait)
+        deadline = time.monotonic() + wait
+        while True:
+            offset = int((self.state.get("telegram") or {}).get("offset") or 0)
+            chunk = max(0.0, min(self.POLL_CHUNK_S, deadline - time.monotonic()))
+            updates = self.tg.get_updates(offset, chunk)
+            if updates or deadline - time.monotonic() < 1:
+                break
         if not updates:
             return
         replies, callbacks, commands = detector.apply_updates(self.state, updates, self.tg.chat_ids, now_ist())

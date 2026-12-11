@@ -122,3 +122,20 @@ def test_first_persist_pushes_immediately(cfg, tmp_path):
     runner.state["last_scrape_at"] = (now_ist() + timedelta(seconds=1)).isoformat()
     runner.persist()                     # later routine saves wait for the 10-min heartbeat
     assert len(pushed) == 1
+
+
+def test_long_poll_is_chunked_for_prompt_cancellation(cfg, tmp_path, monkeypatch):
+    tg = FakeTelegram()
+    runner, _ = _runner(cfg, tmp_path, tg)
+    clock = [1000.0]
+    monkeypatch.setattr("monitor.main.time.monotonic", lambda: clock[0])
+    waits = []
+
+    def fake_get_updates(offset, timeout):
+        waits.append(timeout)
+        clock[0] += timeout
+        return []
+
+    tg.get_updates = fake_get_updates
+    runner.poll_telegram(55)
+    assert max(waits) <= runner.POLL_CHUNK_S and sum(waits) >= 54

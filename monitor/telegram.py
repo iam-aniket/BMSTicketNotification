@@ -86,11 +86,11 @@ class Telegram:
 
     def get_updates(self, offset: int, timeout: float) -> List[dict]:
         """Long-poll for updates; doubles as the loop's sleep."""
-        timeout = max(0, int(timeout))
         if not self.can_poll:
-            if timeout:
+            if timeout > 0:
                 time.sleep(timeout)
             return []
+        timeout = max(0, int(round(timeout)))
         payload = {"offset": offset, "timeout": timeout, "allowed_updates": ["message", "callback_query"]}
         try:
             body = self._call("getUpdates", payload, timeout=timeout + 15)
