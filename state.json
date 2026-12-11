@@ -1,0 +1,67 @@
+{
+  "alive_at": "2026-12-27T04:53:00+05:30",
+  "dates": {},
+  "ended": false,
+  "idle_since": null,
+  "last_heartbeat_date": "2026-12-26",
+  "last_scrape_at": "2026-12-27T04:48:38+05:30",
+  "outbox": [],
+  "paused_at": null,
+  "setup": null,
+  "sites": {
+    "bms": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-27T04:48:38+05:30",
+      "open_dates": [
+        "2026-12-27",
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30"
+      ]
+    },
+    "district": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-27T04:48:38+05:30",
+      "open_dates": [
+        "2026-12-27",
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30"
+      ]
+    }
+  },
+  "started_at": "2026-12-11T20:56:24+05:30",
+  "stopped_at": null,
+  "telegram": {
+    "offset": 532662278
+  },
+  "version": 1,
+  "watch": {
+    "dates": [
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02"
+    ],
+    "movie": {
+      "id": "207368",
+      "name": "Jumanji: Open World",
+      "release": "2026-12-31",
+      "slug": "jumanji-open-world-movie-tickets-in-bengaluru-MV207368"
+    },
+    "priority": [
+      "2027-01-01",
+      "2027-01-02"
+    ],
+    "venue": {
+      "bms_code": "PVFF",
+      "bms_slug": "pvr-nexus-formerly-forum-koramangala",
+      "district_id": 1022297,
+      "district_slug": "pvr-nexus-formerly-forum-koramangala-bengaluru-CD1022297",
+      "name": "PVR: Nexus (Formerly Forum), Koramangala"
+    }
+  }
+}
