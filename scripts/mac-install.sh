@@ -39,11 +39,7 @@ cat > "$PLIST" <<EOF
   <key>WorkingDirectory</key><string>$REPO</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/caffeinate</string><string>-is</string>
-    <string>$PY</string><string>-u</string><string>-m</string><string>monitor.main</string>
-    <string>--state</string><string>.state/state.json</string>
-    <string>--git-push</string>
-    <string>--duration</string><string>1000h</string>
+    <string>$REPO/scripts/doomsday-ticket-monitor</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string></dict>
@@ -57,7 +53,12 @@ cat > "$PLIST" <<EOF
 EOF
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+chmod +x scripts/doomsday-ticket-monitor
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
+launchctl enable "gui/$(id -u)/$LABEL" 2>/dev/null || true
 echo "Installed and started $LABEL"
+echo "  macOS may show 'Background Items Added: doomsday-ticket-monitor'. That's this monitor."
+echo "  If you switched it off in System Settings > General > Login Items & Extensions,"
+echo "  turn 'doomsday-ticket-monitor' back on there."
 echo "  logs:   tail -f $REPO/logs/monitor.log"
 echo "  status: launchctl print gui/$(id -u)/$LABEL | grep -E 'state|pid'"

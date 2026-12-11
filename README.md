@@ -115,6 +115,9 @@ tail -f logs/monitor.log     # watch it work
 ```
 - **What the LaunchAgent does:** it starts at login and restarts after a crash. It runs under
   `caffeinate -is`, which blocks idle sleep, and blocks system sleep while on power.
+- **macOS will notify "Background Items Added: doomsday-ticket-monitor".** That item is this
+  monitor. Leave it **on** in *System Settings → General → Login Items & Extensions → Allow in the
+  Background*. Switching it off stops monitoring immediately.
 - **Keep the Mac plugged in, online, and with the lid open.** Closing the lid sleeps a MacBook
   unless an external display is attached. If the Mac sleeps or goes offline, you get a 🛑 from the
   Watchdog within ~25–45 min.
