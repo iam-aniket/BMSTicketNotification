@@ -1,0 +1,44 @@
+{
+  "dates": {},
+  "ended": false,
+  "last_heartbeat_date": "2026-12-12",
+  "last_scrape_at": "2026-12-12T16:41:34+05:30",
+  "outbox": [],
+  "sites": {
+    "bms": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-12T16:41:34+05:30",
+      "open_dates": [
+        "2026-12-12",
+        "2026-12-13",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-19",
+        "2026-12-20"
+      ]
+    },
+    "district": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-12T16:41:34+05:30",
+      "open_dates": [
+        "2026-12-12",
+        "2026-12-13",
+        "2026-12-16",
+        "2026-12-17",
+        "2026-12-18",
+        "2026-12-19",
+        "2026-12-20"
+      ]
+    }
+  },
+  "started_at": "2026-12-11T20:56:24+05:30",
+  "telegram": {
+    "offset": 532662214
+  },
+  "version": 1
+}
