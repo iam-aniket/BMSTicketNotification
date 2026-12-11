@@ -1,9 +1,10 @@
 name: Doomsday ticket monitor
 
 # Runs entirely on GitHub Actions. Each run loops for ~50 min (5-minute scrape cadence,
-# ~1-minute Telegram ticks). The cron only keeps a run going: `concurrency` keeps exactly one
-# active run plus at most one queued behind it. Scraping goes out through Cloudflare WARP
-# (Tor as District fallback) because GitHub's own IPs are blocked by both sites.
+# ~1-minute Telegram ticks) and queues its own successor when it starts; the cron is a backup
+# keep-alive. `concurrency` keeps exactly one active run plus at most one queued behind it.
+# Scraping goes out through Cloudflare WARP (Tor as District fallback) because GitHub's own
+# IPs are blocked by both sites.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -40,6 +41,14 @@ jobs:
     timeout-minutes: 58
     steps:
       - uses: actions/checkout@v5
+
+      # Self-chaining: queue the next run now so it starts the moment this one ends, even if
+      # GitHub delays or drops cron events. `concurrency` keeps at most one run pending.
+      - name: Queue the next run
+        if: ${{ !inputs.dry_run && !inputs.once }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run monitor.yml --ref "${{ github.ref_name }}" || echo "::warning::could not queue next run"
 
       - uses: actions/setup-python@v6
         with:

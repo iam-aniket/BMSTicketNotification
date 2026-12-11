@@ -14,7 +14,7 @@ and a git branch for state. No computer of yours needs to stay on.
 > fallback; it passes District only.
 
 ```
-cron */10 (keep-alive) ─▶ Actions job (~50 min loop, one at a time via `concurrency`)
+each run queues the next + cron */10 backup ─▶ Actions job (~50 min loop, one at a time via `concurrency`)
    start        : Cloudflare WARP (SOCKS5 :40000) + Tor (:9050) → SCRAPE_PROXIES
    every ~1 min : Telegram long-poll  →  /ack + ✅ button handling, escalation reminders
    every 5 min  : District (CD1022297) + BookMyShow (PVFF) via WARP  →  diff vs state  →  Telegram
