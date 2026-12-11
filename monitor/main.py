@@ -73,6 +73,11 @@ class Runner:
         self.unpushed = False
         self.last_push = float("-inf")  # first persist pushes right away (fresh runners have low uptime)
         self.next_scrape = now_ist()
+        self.stop_requested = False
+
+    def request_stop(self, signum=None, _frame=None) -> None:
+        """Signal handler: only set a flag. Raising here can be swallowed inside curl callbacks."""
+        self.stop_requested = True
 
     # -- helpers -----------------------------------------------------------
     RETRY_KINDS = {"OPENED", "NEW_FORMAT", "SITE_DEGRADED"}
@@ -117,6 +122,8 @@ class Runner:
         today = now.strftime("%Y-%m-%d")
         results: Dict[str, SiteResult] = {}
         for site in self.sites:
+            if self.stop_requested:
+                break
             known = site_state(self.state, site.name).get("open_dates") or []
             before = site.http.requests
             try:
@@ -148,8 +155,8 @@ class Runner:
             log(f"healthcheck: ping failed ({type(exc).__name__})")
 
     MIN_MANUAL_GAP_S = 60  # /check never hits the sites more than once a minute
-    POLL_CHUNK_S = 5       # Python only handles signals between C calls: keep each long-poll short so a
-                           # GitHub cancel (SIGINT, then kill ~7.5 s later) still saves state
+    POLL_CHUNK_S = 3       # Python only handles signals between C calls: keep each long-poll short so a
+                           # GitHub cancel (SIGINT, then kill ~10 s later) still saves state
 
     def poll_telegram(self, wait: float) -> None:
         deadline = time.monotonic() + wait
@@ -157,7 +164,7 @@ class Runner:
             offset = int((self.state.get("telegram") or {}).get("offset") or 0)
             chunk = max(0.0, min(self.POLL_CHUNK_S, deadline - time.monotonic()))
             updates = self.tg.get_updates(offset, chunk)
-            if updates or deadline - time.monotonic() < 1:
+            if updates or self.stop_requested or deadline - time.monotonic() < 1:
                 break
         if not updates:
             return
@@ -226,6 +233,9 @@ class Runner:
 
     def _loop(self, deadline: float) -> None:
         while True:
+            if self.stop_requested:
+                log("run: stop requested (cancelled) - saving state before exit")
+                break
             now = now_ist()
             if now > self.cfg.end_at:
                 self.finish_window()
@@ -288,9 +298,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     tg = Telegram(token, chats, dry_run=args.dry_run, log=log)
     state_path = Path(args.state or ("state.dryrun.json" if args.dry_run else "state.json"))
     store = StateStore(state_path, git_push=args.git_push and not args.dry_run, log=log)
-    # GitHub cancels a run with SIGINT then SIGTERM; turn SIGTERM into a clean exit so state is saved.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    return Runner(cfg, store, tg, build_sites(cfg), args).run()
+    runner = Runner(cfg, store, tg, build_sites(cfg), args)
+    # GitHub cancels a run with SIGINT, then SIGTERM, then SIGKILL ~10 s later. The handler only sets
+    # a flag; the loop notices within a few seconds and saves state before exiting.
+    signal.signal(signal.SIGINT, runner.request_stop)
+    signal.signal(signal.SIGTERM, runner.request_stop)
+    return runner.run()
 
 
 if __name__ == "__main__":

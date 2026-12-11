@@ -139,3 +139,17 @@ def test_long_poll_is_chunked_for_prompt_cancellation(cfg, tmp_path, monkeypatch
     tg.get_updates = fake_get_updates
     runner.poll_telegram(55)
     assert max(waits) <= runner.POLL_CHUNK_S and sum(waits) >= 54
+
+
+def test_stop_request_ends_loop_and_saves(cfg, tmp_path):
+    tg = FakeTelegram()
+    runner, _ = _runner(cfg, tmp_path, tg)
+    runner.args.once = False
+
+    def stop_during_poll(offset, timeout):
+        runner.request_stop()            # what the SIGINT/SIGTERM handler does
+        return []
+
+    tg.get_updates = stop_during_poll
+    assert runner.run() == 0             # returns instead of looping for the full duration
+    assert StateStore(tmp_path / "state.json").load()["last_scrape_at"]
