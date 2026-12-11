@@ -1,0 +1,67 @@
+{
+  "alive_at": "2027-01-02T20:50:59+05:30",
+  "dates": {},
+  "ended": false,
+  "idle_since": null,
+  "last_heartbeat_date": "2027-01-02",
+  "last_scrape_at": "2027-01-01T21:21:46+05:30",
+  "outbox": [],
+  "paused_at": "2027-01-01T21:22:12+05:30",
+  "setup": null,
+  "sites": {
+    "bms": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2027-01-01T21:21:46+05:30",
+      "open_dates": [
+        "2027-01-01",
+        "2027-01-02",
+        "2027-01-03"
+      ]
+    },
+    "district": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2027-01-01T21:21:46+05:30",
+      "open_dates": [
+        "2027-01-01",
+        "2027-01-02",
+        "2027-01-03"
+      ]
+    }
+  },
+  "started_at": "2026-12-11T20:56:24+05:30",
+  "stopped_at": null,
+  "telegram": {
+    "offset": 532662311
+  },
+  "version": 1,
+  "watch": {
+    "dates": [
+      "2027-01-06",
+      "2027-01-08",
+      "2027-01-09",
+      "2027-01-10"
+    ],
+    "movie": {
+      "id": "207332",
+      "name": "Dune: Part Three",
+      "release": "2026-12-18",
+      "slug": "dune-part-three-movie-tickets-in-bengaluru-MV207332"
+    },
+    "priority": [
+      "2027-01-08",
+      "2027-01-09",
+      "2027-01-10"
+    ],
+    "venue": {
+      "bms_code": "PVFF",
+      "bms_slug": "pvr-nexus-formerly-forum-koramangala",
+      "district_id": 1022297,
+      "district_slug": "pvr-nexus-formerly-forum-koramangala-bengaluru-CD1022297",
+      "name": "PVR: Nexus (Formerly Forum), Koramangala"
+    }
+  }
+}
