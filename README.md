@@ -1,0 +1,151 @@
+# 🎬 Avengers: Doomsday ticket-drop alerts: PVR Nexus (Forum), Koramangala
+
+Sends a Telegram alert as soon as **Avengers: Doomsday** shows (any format or language) open at
+**PVR: Nexus (Formerly Forum), Koramangala, Bengaluru** on **District** or **BookMyShow**, for
+**Dec 21–27, 2026**. **Dec 25–27** alerts keep repeating until you acknowledge them.
+
+It runs entirely free: public-repo **GitHub Actions** for compute, the **Telegram Bot API** for
+alerts, and a git branch for state.
+
+```
+cron */10 (keep-alive) ─▶ Actions job (~50 min loop, one at a time via `concurrency`)
+   every ~1 min : Telegram long-poll  →  /ack + ✅ button handling, escalation reminders
+   every 5 min  : District (CD1022297) + BookMyShow (PVFF)  →  diff vs state  →  Telegram
+   on change    : state.json  →  git push to branch `state`
+```
+
+## How detection works
+
+| | District | BookMyShow |
+|---|---|---|
+| Protection | Akamai (no challenge at this rate) | Cloudflare TLS fingerprinting (plain clients get 403) |
+| Client | `curl_cffi` impersonating Chrome | `curl_cffi` impersonating Safari |
+| Page | `/movies/<cinema-slug>-CD1022297?fromdate=YYYY-MM-DD` | `/cinemas/bengaluru/<slug>/buytickets/PVFF/YYYYMMDD` |
+| Data | `__NEXT_DATA__` → `serverState` → `sessionDates`, `sessions` | `__INITIAL_STATE__` → `getShowtimesByVenue` → `ShowDatesArray`, `Event[]` |
+| Doomsday match | `contentId 176735` (name regex fallback) | `EventGroup EG00437704` (name regex fallback) |
+
+- **Steady state:** each cycle costs **one request per site**. The monitor requests the most-wanted
+  unopened date; that page always carries the cinema's list of published dates, and it already
+  contains that date's shows if the date just opened.
+- **Once a watch date is published:** its page is fetched every cycle (one request per date) to
+  catch Doomsday being added and new formats appearing.
+- **Inventory is shared:** both sites sell PVR's same seats (identical session IDs), so either site
+  is enough to detect an opening. Seats-left counts come from District.
+
+### Alerts
+
+| Alert | When | Sound |
+|---|---|---|
+| 🎬🚨 **TICKETS OPEN** | First time Doomsday shows appear for a date (either site) | 🔔 loud |
+| 🚨 **REMINDER #n** | Priority dates (25–27): every 2 min for 60 min, then every 15 min, until acknowledged | 🔔 loud |
+| 🆕 **New format** | A new format, screen or language appears for an opened date (e.g. 4DX or GOLD added later) | 🔔 loud |
+| ⚠️ **Checks failing** | A site failed 3 cycles in a row (blocked, network or parse error) | 🔔 loud |
+| ✔️ Also live on … | The second site confirms an opened date | 🔕 silent |
+| 👀 Date published, no Doomsday yet | Nexus published a watch date without Doomsday (it often follows soon) | 🔕 silent |
+| 💓 Heartbeat | Daily at 09:00 IST: site health, open dates, pending acks | 🔕 silent |
+
+**To acknowledge**, tap **✅ Acknowledge**, or send the bot one of these:
+- `/ack` acknowledges all dates.
+- `/ack 25` acknowledges a single date.
+
+## Setup
+
+### 1. Create the Telegram bot
+1. In Telegram, open **@BotFather**, send `/newbot`, and copy the **token**.
+2. Open your new bot and press **Start**, or send it any message.
+3. Run these, replacing `<TOKEN>`:
+   ```bash
+   curl -s "https://api.telegram.org/bot<TOKEN>/deleteWebhook"      # getUpdates needs no webhook
+   curl -s "https://api.telegram.org/bot<TOKEN>/getUpdates" | python3 -m json.tool | grep -A3 '"chat"'
+   ```
+   The `"id"` under `"chat"` is your **chat ID**. For a group, add the bot to the group, send a
+   message there, and use the group's negative ID. Several IDs can be listed comma-separated.
+4. Make the alerts impossible to miss:
+   - Open the bot chat → **Notifications** → pick a loud custom sound.
+   - Allow the bot through iOS Focus or Android Do Not Disturb.
+
+### 2. Test locally (macOS or Linux, Python ≥ 3.9)
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+
+# Live dry run against dates that are already on sale (prints the alerts instead of sending them)
+.venv/bin/python -m monitor.main --once --dry-run --target-dates 2026-12-17..2026-12-20
+
+# Real Telegram test using a throwaway state file. Dec 19 is treated as a priority date,
+# so it gets the Acknowledge button. Leave it running for ~5 min to see reminders, then tap ✅.
+export TELEGRAM_BOT_TOKEN='123:abc' TELEGRAM_CHAT_ID='123456789'
+.venv/bin/python -m monitor.main --state /tmp/test_state.json \
+  --target-dates 2026-12-19 --priority-dates 2026-12-19 --duration 5m
+```
+
+### 3. Deploy on GitHub Actions
+1. Create a **public** repo; public repos get unlimited free Actions minutes. Then push:
+   ```bash
+   git remote add origin https://github.com/<you>/BMSTicketNotification.git
+   git push -u origin main
+   ```
+2. Under **Settings → Secrets and variables → Actions → New repository secret**, add:
+   - `TELEGRAM_BOT_TOKEN`
+   - `TELEGRAM_CHAT_ID`
+
+   Public-repo logs are public, but secrets are masked and the code never prints them.
+3. Run a smoke test from **Actions → Doomsday ticket monitor → Run workflow** with these inputs:
+   - `dry_run` ✅
+   - `once` ✅
+   - `target_dates` = `2026-12-17..2026-12-20`
+
+   The log should show `district: ok … doomsday={…}` and `bms: ok …`.
+   - If BMS shows `FAIL blocked`, GitHub's runner IPs are being challenged. District alone is
+     enough (same inventory). To silence the BMS failure alerts, set `sites: [district]` in
+     `config.yaml`.
+4. Start it: run the workflow once with the defaults, or wait for the cron. You'll get
+   🟢 *Monitor started*, and from then on a run is always active or queued.
+
+**Stopping:** **Actions → Doomsday ticket monitor → ⋯ → Disable workflow**. It also disables itself
+after `end_at` (Dec 27, 23:59 IST).
+
+**State:** `state.json` lives on the `state` branch and is committed only when something changes.
+To start fresh, delete that branch.
+
+## Configuration (`config.yaml`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dates.watch` / `dates.priority` | 21–27 Dec / 25–27 Dec | Dates to monitor; priority dates escalate until acknowledged |
+| `languages` | all four | Language filter; formats are never filtered |
+| `sites` | `[district, bms]` | Drop `bms` if Cloudflare blocks GitHub's IPs |
+| `cadence.scrape_every_s` / `jitter_s` | 300 / 30 | Scrape cycle interval, ± jitter |
+| `cadence.request_gap_s` | `[3, 7]` | Random pause between requests to one site |
+| `cadence.tick_s` | 55 | Telegram long-poll length (acknowledgement latency) |
+| `escalation.*` | 120 s, 60 min, 900 s | Reminder cadence (fast phase, then slow) |
+| `health.fail_cycles_before_alert` | 3 | Consecutive failed cycles before ⚠️ |
+| `end_at` | 2026-12-27 23:59 IST | Exit and disable the workflow |
+
+The movie and venue IDs were verified live on 2026-12-11. If a site re-IDs the venue, the parser
+fails loudly (⚠️ alert) instead of silently missing an opening. To find new IDs:
+- **BMS:** the venue code is the segment after `/buytickets/` in the cinema page URL.
+- **District:** the cinema ID is the number after `CD` in the cinema page URL.
+
+## Contingency: run on your Mac (or Android Termux) instead
+
+If GitHub's IPs get blocked, run the same code from a residential IP. Don't run it in two places at
+once with the same bot: both pollers would get Telegram `409 Conflict` and alerts would be duplicated.
+```bash
+# Disable the GitHub workflow first, then (keeps the Mac awake while it runs):
+caffeinate -i .venv/bin/python -m monitor.main --duration 400h
+```
+On Termux, run `pkg install python git`, `termux-wake-lock`, and then the same command without
+`caffeinate`.
+
+## Risks and limits
+- **Bot protection can tighten at any time.**
+  - BMS already needs TLS impersonation.
+  - Health alerts and the daily heartbeat make sure a blocked monitor never fails silently.
+- **Rate limits.** The monitor stays near 1–2 requests/min per site, with jitter and no retry storms.
+  A 403 or 429 ends that site's cycle.
+- **Cron isn't exact.** GitHub's cron isn't punctual, but the looped job plus the `concurrency`
+  queue gives a steady 5-minute cadence.
+- **Terms of service.** GitHub Actions is meant for software workflows, and the ticketing sites
+  discourage automation. This is a personal, low-rate, time-boxed monitor that only reads public
+  pages. It never books, logs in, or solves captchas.

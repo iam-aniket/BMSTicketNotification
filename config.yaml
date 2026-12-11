@@ -1,0 +1,42 @@
+# Ticket-drop monitor configuration.
+# IDs below were verified live on 2026-12-11; see README for how to re-discover them.
+
+movie:
+  name: "Avengers: Doomsday"
+  name_regex: "avengers\\W*doomsday"   # fallback match when IDs change
+  bms_event_group: EG00437704           # groups every format/language on BookMyShow
+  district_content_id: 176735           # District movie MV176735 (all formats share it)
+
+venue:
+  name: "PVR: Nexus (Formerly Forum), Koramangala"
+  bms:
+    code: PVFF
+    city: bengaluru
+    slug: pvr-nexus-formerly-forum-koramangala
+  district:
+    cinema_id: 1022297
+    slug: pvr-nexus-formerly-forum-koramangala-bengaluru-CD1022297
+
+dates:
+  watch: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]
+  priority: ["2026-12-25", "2026-12-26", "2026-12-27"]   # escalate until acknowledged
+
+languages: [English, Hindi, Tamil, Telugu]   # formats: any
+sites: [district, bms]                       # district first: no bot wall, richer data
+
+cadence:
+  scrape_every_s: 300        # one scrape cycle every 5 minutes
+  jitter_s: 30               # +/- random jitter per cycle
+  request_gap_s: [3, 7]      # random pause between requests to the same site
+  tick_s: 55                 # Telegram long-poll length (ack latency)
+
+escalation:                  # priority dates only
+  repeat_every_s: 120
+  fast_phase_min: 60
+  slow_repeat_every_s: 900
+
+health:
+  fail_cycles_before_alert: 3
+  heartbeat_hour_ist: 9
+
+end_at: "2026-12-27T23:59:59+05:30"   # stop + auto-disable the workflow after this

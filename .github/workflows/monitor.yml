@@ -1,0 +1,81 @@
+name: Doomsday ticket monitor
+
+on:
+  schedule:
+    # Keep-alive only: each run loops for ~50 min with its own 5-minute scrape cadence.
+    # The concurrency group below keeps one run active and at most one queued behind it.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Smoke test: print alerts instead of sending; don't touch state"
+        type: boolean
+        default: false
+      once:
+        description: "Run a single scrape cycle and exit"
+        type: boolean
+        default: false
+      target_dates:
+        description: "Override watch dates, e.g. 2026-12-17..2026-12-20 (blank = config.yaml)"
+        type: string
+        default: ""
+      duration:
+        description: "Loop length (e.g. 50m)"
+        type: string
+        default: "50m"
+
+concurrency:
+  group: doomsday-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # push state.json to the `state` branch
+  actions: write    # auto-disable this workflow after the monitoring window
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Prepare state worktree (branch `state`)
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config --global user.name "doomsday-monitor[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git fetch --depth=1 origin state
+            git worktree add --detach .state FETCH_HEAD
+          else
+            git worktree add --detach .state
+            git -C .state checkout --orphan state
+            git -C .state rm -rfq . || true
+          fi
+
+      - name: Run monitor
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ONCE: ${{ inputs.once }}
+          TARGET_DATES: ${{ inputs.target_dates }}
+          DURATION: ${{ inputs.duration || '50m' }}
+        run: |
+          args=(--duration "$DURATION")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          else
+            args+=(--state .state/state.json --git-push)
+          fi
+          if [ "$ONCE" = "true" ]; then args+=(--once); fi
+          if [ -n "$TARGET_DATES" ]; then args+=(--target-dates "$TARGET_DATES"); fi
+          python -m monitor.main "${args[@]}"
