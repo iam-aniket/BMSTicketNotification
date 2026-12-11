@@ -1,7 +1,7 @@
 name: Watchdog
 
-# GitHub's runners can't reach District/BookMyShow (403 by IP), so the monitor runs on the Mac.
-# This job only reads the Mac's heartbeat from the `state` branch and Telegrams you if it goes quiet.
+# Safety net for the monitor workflow: reads its heartbeat from the `state` branch and Telegrams
+# you if checks stop (runs dropped/queued too long, workflow disabled, or jobs crashing).
 on:
   schedule:
     - cron: "7,27,47 * * * *"
@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip

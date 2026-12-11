@@ -1,7 +1,8 @@
-"""Dead-man watchdog, run by GitHub Actions on a cron.
+"""Dead-man watchdog, run by GitHub Actions on its own cron.
 
-Reads state.json from the `state` branch (pushed by the monitor running on your Mac) and sends a
-Telegram alert when the monitor has stopped reporting: Mac asleep, offline, or the process died.
+Reads state.json from the `state` branch (pushed by the monitor workflow) and sends a Telegram
+alert when the monitor has stopped reporting: scheduled runs dropped, workflow disabled, or jobs
+crashing before their first check.
 
     python -m monitor.watchdog --state state.json
 """
@@ -69,7 +70,7 @@ def main(argv=None) -> int:
     if args.test_message:
         last = (state or {}).get("last_scrape_at") or "never"
         ok = tg.send(Notification(
-            "INFO", f"🐕 Watchdog connected. Mac monitor last checked: {last[11:16] or last} IST.", silent=True))
+            "INFO", f"🐕 Watchdog connected. Monitor last checked: {last[11:16] or last} IST.", silent=True))
         print(f"watchdog: test message {'sent' if ok else 'FAILED'}")
         if not ok:
             return 1
@@ -80,7 +81,7 @@ def main(argv=None) -> int:
     tg.send(Notification(
         "WATCHDOG",
         f"🛑 <b>Ticket monitor is DOWN</b>: it {problem}.\n"
-        "Check that the Mac is awake, plugged in and online (see README → Running on your Mac).\n"
+        "Open GitHub → Actions → “Doomsday ticket monitor”: check it is enabled and see the latest run's log.\n"
         "<i>To silence this, disable the “Watchdog” workflow on GitHub.</i>",
         silent=silent,
     ))

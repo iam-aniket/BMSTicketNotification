@@ -1,6 +1,0 @@
-#!/bin/bash
-# Launcher used by the LaunchAgent so macOS "Login Items & Extensions" shows a clear name
-# ("doomsday-ticket-monitor") instead of "caffeinate". Keeps the Mac awake while monitoring.
-cd "$(dirname "$0")/.." || exit 1
-exec /usr/bin/caffeinate -is "$PWD/.venv/bin/python" -u -m monitor.main \
-  --state .state/state.json --git-push --duration 1000h

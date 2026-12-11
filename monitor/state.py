@@ -97,7 +97,7 @@ class StateStore:
         """Commit state.json in its (worktree) dir and force-push it as the single commit of `state`.
 
         Amending keeps the state branch at one commit even with frequent heartbeat pushes.
-        Only one writer (the Mac or a GitHub Actions run) may be active at a time.
+        Only one writer (one monitor run) may be active at a time; `concurrency` guarantees it.
         """
         if not self.git_push:
             return False

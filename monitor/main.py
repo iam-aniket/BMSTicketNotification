@@ -117,8 +117,9 @@ class Runner:
             results[site.name] = res
             found = {d: len(v) for d, v in res.shows_by_date.items()}
             status = "ok" if res.ok else f"FAIL {res.error}"
+            via = getattr(site.http, "route", "direct")
             log(
-                f"{site.name}: {status} req={res.requests} open={msg.compact_dates(res.open_dates)} "
+                f"{site.name}: {status} via={via} req={res.requests} open={msg.compact_dates(res.open_dates)} "
                 f"doomsday={found or '-'}" + (f" partial={res.partial_errors}" if res.partial_errors else "")
             )
         notes = detector.detect(self.cfg, self.state, results, now_ist())
