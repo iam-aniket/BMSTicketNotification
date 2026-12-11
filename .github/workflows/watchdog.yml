@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "7,27,47 * * * *"
   workflow_dispatch:
+    inputs:
+      test_message:
+        description: "Send a silent 'watchdog connected' Telegram message"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,4 +41,5 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python -m monitor.watchdog --state state.json
+          TEST_MESSAGE: ${{ inputs.test_message }}
+        run: python -m monitor.watchdog --state state.json $([ "$TEST_MESSAGE" = "true" ] && echo --test-message)

@@ -53,22 +53,30 @@ def main(argv=None) -> int:
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--state", default="state.json", help="state.json fetched from the `state` branch")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--test-message", action="store_true", help="send a silent 'watchdog connected' message")
     args = p.parse_args(argv)
 
     cfg = load_config(args.config)
     path = Path(args.state)
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.stat().st_size else None
     problem, silent = evaluate(state, now_ist(), cfg.end_at)
-    if not problem:
-        print("watchdog: monitor is healthy (or window over)")
-        return 0
-    print(f"watchdog: monitor {problem}")
     load_env_file(Path(".env"), apply=True)
     tg = Telegram(
         os.environ.get("TELEGRAM_BOT_TOKEN", ""),
         chat_ids_from_env(os.environ.get("TELEGRAM_CHAT_ID", "")),
         dry_run=args.dry_run,
     )
+    if args.test_message:
+        last = (state or {}).get("last_scrape_at") or "never"
+        ok = tg.send(Notification(
+            "INFO", f"🐕 Watchdog connected. Mac monitor last checked: {last[11:16] or last} IST.", silent=True))
+        print(f"watchdog: test message {'sent' if ok else 'FAILED'}")
+        if not ok:
+            return 1
+    if not problem:
+        print("watchdog: monitor is healthy (or window over)")
+        return 0
+    print(f"watchdog: monitor {problem}")
     tg.send(Notification(
         "WATCHDOG",
         f"🛑 <b>Ticket monitor is DOWN</b>: it {problem}.\n"
