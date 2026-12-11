@@ -110,3 +110,15 @@ def test_check_command_rate_limited_and_status_does_not_scrape(cfg, tmp_path):
     assert runner.sites[0].http.requests == calls
     assert [n.kind for n in tg.sent] == ["STATUS", "STATUS"]
     assert "s ago)" in tg.sent[0].text
+
+
+def test_first_persist_pushes_immediately(cfg, tmp_path):
+    runner, _ = _runner(cfg, tmp_path, FakeTelegram())
+    pushed = []
+    runner.store.push = lambda message: pushed.append(message) or True
+    runner.state["last_scrape_at"] = now_ist().isoformat()
+    runner.persist()                     # nothing "meaningful", but the run's first save must go out
+    assert len(pushed) == 1
+    runner.state["last_scrape_at"] = (now_ist() + timedelta(seconds=1)).isoformat()
+    runner.persist()                     # later routine saves wait for the 10-min heartbeat
+    assert len(pushed) == 1

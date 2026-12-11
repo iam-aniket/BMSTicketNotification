@@ -71,7 +71,7 @@ class Runner:
         self.args = args
         self.meaningful = False  # state change worth an immediate git push
         self.unpushed = False
-        self.last_push = 0.0
+        self.last_push = float("-inf")  # first persist pushes right away (fresh runners have low uptime)
         self.next_scrape = now_ist()
 
     # -- helpers -----------------------------------------------------------
