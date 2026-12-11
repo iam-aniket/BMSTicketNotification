@@ -106,8 +106,8 @@ def test_ack_button_stops_reminders(cfg):
     _open_priority(cfg, st)
     upd = [{"update_id": 7, "callback_query": {"id": "cb1", "data": "ack:2026-12-25",
                                                 "message": {"chat": {"id": 42}}}}]
-    replies, callbacks = detector.apply_updates(st, upd, ["42"], NOW)
-    assert callbacks == ["cb1"] and "Acknowledged" in replies[0].text
+    replies, callbacks, commands = detector.apply_updates(st, upd, ["42"], NOW)
+    assert callbacks == ["cb1"] and commands == [] and "Acknowledged" in replies[0].text
     assert st["telegram"]["offset"] == 8
     assert detector.due_reminders(cfg, st, NOW + timedelta(minutes=5)) == []
 
@@ -117,11 +117,47 @@ def test_ack_command_by_day_and_unauthorized_chat_ignored(cfg):
     _open_priority(cfg, st, "2026-12-25")
     _open_priority(cfg, st, "2026-12-26")
     stranger = [{"update_id": 1, "message": {"chat": {"id": 999}, "text": "/ack"}}]
-    assert detector.apply_updates(st, stranger, ["42"], NOW) == ([], [])
+    assert detector.apply_updates(st, stranger, ["42"], NOW) == ([], [], [])
     mine = [{"update_id": 2, "message": {"chat": {"id": 42}, "text": "/ack 26"}}]
     detector.apply_updates(st, mine, ["42"], NOW)
     later = detector.due_reminders(cfg, st, NOW + timedelta(minutes=3))
     assert [n.date for n in later] == ["2026-12-25"]
+
+
+def _msg(uid, text, chat=42):
+    return {"update_id": uid, "message": {"chat": {"id": chat}, "text": text}}
+
+
+def test_commands_parsed_deduped_and_restricted():
+    st = fresh()
+    upds = [
+        _msg(1, "/status"), _msg(2, "/check@AniBmsBot"), _msg(3, "/check"), _msg(4, "hello"),
+        _msg(5, "/start"), _msg(6, "/status", chat=999),
+        {"update_id": 7, "callback_query": {"id": "cb", "data": "cmd:check", "message": {"chat": {"id": 42}}}},
+    ]
+    replies, callbacks, commands = detector.apply_updates(st, upds, ["42"], NOW)
+    assert replies == [] and callbacks == ["cb"]
+    assert commands == ["status", "check", "help"]
+    assert st["telegram"]["offset"] == 8
+
+
+def test_status_message_lists_every_upcoming_date(cfg):
+    from monitor import messages as msg
+
+    st = fresh()
+    _open_priority(cfg, st, "2026-12-25")
+    st["last_scrape_at"] = "2026-12-22T09:57:00+05:30"
+    st["sites"] = {"district": {"consecutive_failures": 0, "open_dates": ["2026-12-23", "2026-12-25"]},
+                   "bms": {"consecutive_failures": 4, "open_dates": []}}
+    n = msg.status(cfg, st, NOW, next_check=NOW + timedelta(minutes=3))
+    text = n.text
+    assert "Mon, 21 Dec" not in text                      # past date hidden
+    assert "Tue, 22 Dec" in text and "not open yet" in text
+    assert "Wed, 23 Dec" in text and "no Doomsday yet" in text
+    assert "Fri, 25 Dec</b> ⭐: OPEN" in text and "awaiting /ack" in text
+    assert "3 min ago" in text and "Next check: ~10:03" in text
+    assert "BookMyShow ⚠️ failing (4×)" in text
+    assert n.silent and n.buttons[0][0]["callback_data"] == "cmd:check"
 
 
 class FakeSite:

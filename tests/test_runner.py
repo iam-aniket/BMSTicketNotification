@@ -25,8 +25,10 @@ class FakeSite:
 class FakeTelegram:
     chat_ids = ["42"]
 
-    def __init__(self, fail_once=()):
+    def __init__(self, fail_once=(), updates=None):
         self.sent, self.fail_once = [], set(fail_once)
+        self.updates = list(updates or [])
+        self.commands_set = None
 
     def send(self, n):
         if n.kind in self.fail_once:
@@ -36,10 +38,14 @@ class FakeTelegram:
         return True
 
     def get_updates(self, offset, timeout):
-        return []
+        out, self.updates = self.updates, []
+        return out
 
     def answer_callback(self, *_):
         pass
+
+    def set_commands(self, commands):
+        self.commands_set = [c for c, _ in commands]
 
 
 def _runner(cfg, tmp_path, tg):
@@ -69,3 +75,38 @@ def test_failed_opening_alert_is_retried_from_outbox(cfg, tmp_path):
     assert [o["kind"] for o in runner.state["outbox"]] == ["OPENED"]
     runner.flush_outbox()
     assert [n.kind for n in tg.sent] == ["INFO", "OPENED"] and runner.state["outbox"] == []
+
+
+def _cmd(uid, text):
+    return {"update_id": uid, "message": {"chat": {"id": 42}, "text": text}}
+
+
+def test_check_command_runs_a_fresh_cycle(cfg, tmp_path):
+    tg = FakeTelegram()
+    runner, d = _runner(cfg, tmp_path, tg)
+    runner.run()
+    assert tg.commands_set == ["status", "check", "ack", "help"]
+    runner.state["last_scrape_at"] = (now_ist() - timedelta(minutes=3)).isoformat()
+    calls_before = runner.sites[0].http.requests
+    tg.sent.clear()
+    tg.updates = [_cmd(1, "/check")]
+    runner.poll_telegram(0)
+    assert runner.sites[0].http.requests > calls_before          # really hit the site again
+    assert [n.kind for n in tg.sent] == ["INFO", "STATUS"]        # "checking…" then the result
+    assert "Fresh check done" in tg.sent[1].text and "OPEN" in tg.sent[1].text
+    assert runner.next_scrape > now_ist() + timedelta(minutes=4)  # regular cycle pushed back
+
+
+def test_check_command_rate_limited_and_status_does_not_scrape(cfg, tmp_path):
+    tg = FakeTelegram()
+    runner, d = _runner(cfg, tmp_path, tg)
+    runner.run()                                                  # just scraped
+    calls = runner.sites[0].http.requests
+    tg.sent.clear()
+    tg.updates = [_cmd(1, "/check")]
+    runner.poll_telegram(0)
+    tg.updates = [_cmd(2, "/status")]
+    runner.poll_telegram(0)
+    assert runner.sites[0].http.requests == calls
+    assert [n.kind for n in tg.sent] == ["STATUS", "STATUS"]
+    assert "s ago)" in tg.sent[0].text

@@ -11,6 +11,7 @@ import argparse
 import os
 import random
 import re
+import signal
 import sys
 import time
 from datetime import timedelta
@@ -34,6 +35,14 @@ from .telegram import Telegram, chat_ids_from_env
 
 def log(message: str) -> None:
     print(f"{now_ist().strftime('%H:%M:%S')} {message}", flush=True)
+
+
+BOT_COMMANDS = [
+    ("status", "Status of every watched date"),
+    ("check", "Check District + BookMyShow now"),
+    ("ack", "Stop reminders (e.g. /ack 25)"),
+    ("help", "What the bot can do"),
+]
 
 
 def parse_duration(value: str) -> float:
@@ -63,6 +72,7 @@ class Runner:
         self.meaningful = False  # state change worth an immediate git push
         self.unpushed = False
         self.last_push = 0.0
+        self.next_scrape = now_ist()
 
     # -- helpers -----------------------------------------------------------
     RETRY_KINDS = {"OPENED", "NEW_FORMAT", "SITE_DEGRADED"}
@@ -137,16 +147,41 @@ class Runner:
         except Exception as exc:
             log(f"healthcheck: ping failed ({type(exc).__name__})")
 
+    MIN_MANUAL_GAP_S = 60  # /check never hits the sites more than once a minute
+
     def poll_telegram(self, wait: float) -> None:
         offset = int((self.state.get("telegram") or {}).get("offset") or 0)
         updates = self.tg.get_updates(offset, wait)
         if not updates:
             return
-        replies, callbacks = detector.apply_updates(self.state, updates, self.tg.chat_ids, now_ist())
+        replies, callbacks, commands = detector.apply_updates(self.state, updates, self.tg.chat_ids, now_ist())
         for cb in callbacks:
-            self.tg.answer_callback(cb)
+            self.tg.answer_callback(cb, "Got it ✅")
         self.send(replies)
         self.meaningful = True
+        self.handle_commands(commands)
+
+    def handle_commands(self, commands: List[str]) -> None:
+        if "help" in commands:
+            self.send([msg.help_text()])
+        if "check" in commands:
+            last = parse_ts(self.state.get("last_scrape_at"))
+            age = (now_ist() - last).total_seconds() if last else None
+            if age is not None and age < self.MIN_MANUAL_GAP_S:
+                header = f"📊 <b>Status</b> (checked {int(age)}s ago)"
+            else:
+                log("command: /check -> running a cycle now")
+                self.send([msg.checking()])
+                self.cycle()
+                self.schedule_next_scrape()
+                header = "🔍 <b>Fresh check done</b>"
+            self.send([msg.status(self.cfg, self.state, now_ist(), header=header, next_check=self.next_scrape)])
+        elif "status" in commands:
+            self.send([msg.status(self.cfg, self.state, now_ist(), next_check=self.next_scrape)])
+
+    def schedule_next_scrape(self) -> None:
+        jitter = random.uniform(-self.cfg.jitter_s, self.cfg.jitter_s)
+        self.next_scrape = now_ist() + timedelta(seconds=self.cfg.scrape_every_s + jitter)
 
     def finish_window(self) -> None:
         if not self.state.get("ended"):
@@ -165,22 +200,33 @@ class Runner:
         if not self.state.get("started_at"):
             self.send([msg.started(self.cfg)])
             self.state["started_at"] = ts(now_ist())
+        if not self.args.dry_run:
+            self.tg.set_commands(BOT_COMMANDS)
 
         last = parse_ts(self.state.get("last_scrape_at"))
-        next_scrape = now_ist() if (self.args.once or not last) else last + timedelta(seconds=self.cfg.scrape_every_s)
+        self.next_scrape = (
+            now_ist() if (self.args.once or not last) else last + timedelta(seconds=self.cfg.scrape_every_s)
+        )
         log(f"run: sites={self.cfg.sites} dates={msg.compact_dates(self.cfg.watch_dates)} "
-            f"next scrape {next_scrape.strftime('%H:%M:%S')} dry_run={self.args.dry_run}")
+            f"next scrape {self.next_scrape.strftime('%H:%M:%S')} dry_run={self.args.dry_run}")
+        try:
+            self._loop(deadline)
+        except (KeyboardInterrupt, SystemExit):
+            log("run: interrupted (cancelled?) - saving state before exit")
+        finally:
+            self.persist(final=True)
+        return 0
 
+    def _loop(self, deadline: float) -> None:
         while True:
             now = now_ist()
             if now > self.cfg.end_at:
                 self.finish_window()
                 break
             self.flush_outbox()
-            if now >= next_scrape:
+            if now >= self.next_scrape:
                 self.cycle()
-                jitter = random.uniform(-self.cfg.jitter_s, self.cfg.jitter_s)
-                next_scrape = now_ist() + timedelta(seconds=self.cfg.scrape_every_s + jitter)
+                self.schedule_next_scrape()
             self.send(detector.due_reminders(self.cfg, self.state, now_ist()))
             if detector.heartbeat_due(self.cfg, self.state, now_ist()) and not self.args.once:
                 self.send([msg.heartbeat(self.cfg, self.state, now_ist())])
@@ -193,13 +239,11 @@ class Runner:
                 break
             if remaining <= 1:
                 break
-            waits = [self.cfg.tick_s, remaining, (next_scrape - now_ist()).total_seconds()]
+            waits = [self.cfg.tick_s, remaining, (self.next_scrape - now_ist()).total_seconds()]
             rem = detector.seconds_to_next_reminder(self.cfg, self.state, now_ist())
             if rem is not None:
                 waits.append(rem)
             self.poll_telegram(max(1.0, min(waits)))
-        self.persist(final=True)
-        return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -237,6 +281,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     tg = Telegram(token, chats, dry_run=args.dry_run, log=log)
     state_path = Path(args.state or ("state.dryrun.json" if args.dry_run else "state.json"))
     store = StateStore(state_path, git_push=args.git_push and not args.dry_run, log=log)
+    # GitHub cancels a run with SIGINT then SIGTERM; turn SIGTERM into a clean exit so state is saved.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     return Runner(cfg, store, tg, build_sites(cfg), args).run()
 
 

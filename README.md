@@ -50,11 +50,24 @@ each run queues the next + cron */10 backup ─▶ Actions job (~50 min loop, on
 | ⚠️ **Checks failing** | A site failed 3 cycles in a row (blocked, network or parse error) | 🔔 loud |
 | ✔️ Also live on … | The second site confirms an opened date | 🔕 silent |
 | 👀 Date published, no Doomsday yet | Nexus published a watch date without Doomsday (it often follows soon) | 🔕 silent |
-| 💓 Heartbeat | Daily at 09:00 IST: site health, open dates, pending acks | 🔕 silent |
+| 💓 Daily status | Daily at 09:00 IST: the same overview as `/status` | 🔕 silent |
 
 **To acknowledge**, tap **✅ Acknowledge**, or send the bot one of these:
 - `/ack` acknowledges all dates.
 - `/ack 25` acknowledges a single date.
+
+### Bot commands
+These commands appear in the bot's **/** menu, and only your chat ID can use them:
+
+| Command | What it does |
+|---|---|
+| `/status` | Instant overview without a new site check: last check time, site health, published dates, and every remaining watch date (🎬 open / 👀 published, no Doomsday yet / ⏳ not open yet). Includes a **🔄 Check now** button. |
+| `/check` | Checks District and BookMyShow right now, then replies with the fresh status. Any new opening triggers the normal loud alert. At most one forced check per minute; within a minute of the last check, you get that result instead. |
+| `/ack`, `/ack 25` | Stops reminders for all dates, or for one date. |
+| `/help` | Lists the commands. `/start` and unknown commands also show this. |
+
+Replies take up to ~1 min, because the bot checks Telegram once per ~55 s tick. When one 50-minute
+run hands over to the next, replies can take another 1–2 min.
 
 ## Setup
 

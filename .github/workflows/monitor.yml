@@ -93,4 +93,4 @@ jobs:
           fi
           if [ "$ONCE" = "true" ]; then args+=(--once); fi
           if [ -n "$TARGET_DATES" ]; then args+=(--target-dates "$TARGET_DATES"); fi
-          python -m monitor.main "${args[@]}"
+          exec python -m monitor.main "${args[@]}"

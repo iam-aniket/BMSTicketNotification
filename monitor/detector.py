@@ -118,12 +118,33 @@ def _resolve_ack_dates(state: dict, arg: str) -> List[str]:
     return [d for d in active if d == arg or d.endswith(f"-{arg.zfill(2)}")]
 
 
+COMMANDS = ("status", "check", "help")
+
+
+def _command(text: str) -> Tuple[str, str]:
+    """'/check@AniBmsBot now' -> ('check', 'now'); non-commands -> ('', '')."""
+    if not text.startswith("/"):
+        return "", ""
+    head, _, rest = text.partition(" ")
+    return head[1:].split("@", 1)[0].lower(), rest.strip()
+
+
 def apply_updates(
     state: dict, updates: List[dict], allowed_chats: List[str], now: datetime
-) -> Tuple[List[Notification], List[str]]:
-    """Process Telegram updates. Returns (confirmations, callback_query_ids_to_answer)."""
+) -> Tuple[List[Notification], List[str], List[str]]:
+    """Process Telegram updates from allowed chats.
+
+    Returns (immediate replies, callback_query_ids_to_answer, requested commands), where
+    commands are unique names from COMMANDS ('status', 'check', 'help') for the runner to handle.
+    """
     replies: List[Notification] = []
     callbacks: List[str] = []
+    commands: List[str] = []
+
+    def want(cmd: str) -> None:
+        if cmd not in commands:
+            commands.append(cmd)
+
     tg = state.setdefault("telegram", {"offset": 0})
     allowed = {str(c).strip() for c in allowed_chats}
     for upd in updates:
@@ -139,17 +160,25 @@ def apply_updates(
                 dates = _resolve_ack_dates(state, data[4:])
                 _ack(state, dates, now)
                 replies.append(msg.ack_confirm(dates))
+            elif data.startswith("cmd:") and data[4:] in COMMANDS:
+                want(data[4:])
             continue
         message = upd.get("message") or {}
         chat = str((message.get("chat") or {}).get("id", ""))
-        text = str(message.get("text") or "").strip()
-        if chat not in allowed or not text.startswith("/ack"):
+        if chat not in allowed:
             continue
-        parts = text.split(maxsplit=1)
-        dates = _resolve_ack_dates(state, parts[1] if len(parts) > 1 else "")
-        _ack(state, dates, now)
-        replies.append(msg.ack_confirm(dates))
-    return replies, callbacks
+        cmd, arg = _command(str(message.get("text") or "").strip())
+        if not cmd:
+            continue
+        if cmd == "ack":
+            dates = _resolve_ack_dates(state, arg)
+            _ack(state, dates, now)
+            replies.append(msg.ack_confirm(dates))
+        elif cmd in COMMANDS:
+            want(cmd)
+        else:  # /start or anything unknown
+            want("help")
+    return replies, callbacks, commands
 
 
 def _ack(state: dict, dates: List[str], now: datetime) -> None:

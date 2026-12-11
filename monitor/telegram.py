@@ -116,6 +116,18 @@ class Telegram:
         except RuntimeError:
             pass  # callbacks older than a few minutes can't be answered; harmless
 
+    def set_commands(self, commands: List[tuple]) -> None:
+        """Register the bot's '/' command menu (idempotent; failures are harmless)."""
+        if not self.can_poll:
+            return
+        payload = {"commands": [{"command": c, "description": d} for c, d in commands]}
+        try:
+            body = self._call("setMyCommands", payload)
+            if not body.get("ok"):
+                self.log(f"telegram: setMyCommands rejected: {body.get('description')}")
+        except RuntimeError as exc:
+            self.log(f"telegram: setMyCommands failed: {exc}")
+
 
 def chat_ids_from_env(value: Optional[str]) -> List[str]:
     if not value:

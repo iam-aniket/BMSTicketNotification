@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Optional
 
 from .config import Config
 from .models import SITE_LABELS, Notification, Show
+from .state import parse_ts
 
 MAX_LEN = 3900  # Telegram hard limit is 4096 chars
 
@@ -159,23 +160,71 @@ def ack_confirm(dates: List[str]) -> Notification:
     return Notification("INFO", f"✅ Acknowledged {', '.join(fmt_date(d) for d in dates)} — reminders stopped.", silent=True)
 
 
-def heartbeat(cfg: Config, state: dict, now: datetime) -> Notification:
-    lines = [f"💓 <b>Monitor alive</b> — {now.strftime('%d %b %H:%M')} IST"]
-    for site in cfg.sites:
-        ss = (state.get("sites") or {}).get(site) or {}
-        ok_at = ss.get("last_ok_at")
-        status = "⚠️ failing" if ss.get("degraded_alerted") else "ok"
-        last = ok_at[11:16] if ok_at else "never"
-        lines.append(
-            f"• {SITE_LABELS.get(site, site)}: {status}, last ok {last}, Nexus open dates: "
-            f"{compact_dates(ss.get('open_dates') or [])}"
-        )
-    opened_dates = [d for d, ds in sorted((state.get("dates") or {}).items()) if ds.get("alerted")]
-    pending = [
-        d for d, ds in sorted((state.get("dates") or {}).items())
-        if (ds.get("escalation") or {}).get("active") and not ds["escalation"].get("acked_at")
+def _ago(then: Optional[datetime], now: datetime) -> str:
+    if then is None:
+        return "never"
+    secs = max(0, int((now - then).total_seconds()))
+    rel = f"{secs}s ago" if secs < 90 else f"{secs // 60} min ago"
+    return f"{then.strftime('%H:%M')} IST ({rel})"
+
+
+def status(
+    cfg: Config, state: dict, now: datetime, header: str = "📊 <b>Status</b>",
+    next_check: Optional[datetime] = None, kind: str = "STATUS",
+) -> Notification:
+    """Per-date overview of the watch window plus site health (used by /status, /check, heartbeat)."""
+    sites = state.get("sites") or {}
+    dates = state.get("dates") or {}
+    published = {d for site in cfg.sites for d in ((sites.get(site) or {}).get("open_dates") or [])}
+    lines = [
+        f"{header} — {escape(cfg.movie_name)} @ PVR Nexus",
+        f"🕒 Last check: {_ago(parse_ts(state.get('last_scrape_at')), now)}",
     ]
-    lines.append(f"🎬 Opened so far: {compact_dates(opened_dates) if opened_dates else 'none yet'}")
-    if pending:
-        lines.append(f"🔔 Awaiting /ack: {compact_dates(pending)}")
-    return Notification("HEARTBEAT", "\n".join(lines), silent=True)
+    if next_check is not None:
+        lines.append(f"⏭ Next check: ~{next_check.strftime('%H:%M')} IST")
+    health = []
+    for site in cfg.sites:
+        ss = sites.get(site) or {}
+        fails = int(ss.get("consecutive_failures") or 0)
+        mark = "✅" if not fails else f"⚠️ failing ({fails}×)"
+        health.append(f"{SITE_LABELS.get(site, site)} {mark}")
+    lines.append("🌐 " + " · ".join(health))
+    lines.append(f"🗓 Nexus has published: {compact_dates(published) if published else 'unknown yet'}")
+    lines.append("")
+    today = now.strftime("%Y-%m-%d")
+    for d in cfg.watch_dates:
+        if d < today:
+            continue
+        ds = dates.get(d) or {}
+        esc = ds.get("escalation") or {}
+        star = " ⭐" if cfg.is_priority(d) else ""
+        if ds.get("alerted"):
+            fmts = ", ".join(escape(f) for f in ds.get("formats") or []) or "on sale"
+            bell = " 🔔 awaiting /ack" if esc.get("active") and not esc.get("acked_at") else ""
+            lines.append(f"🎬 <b>{fmt_date(d)}</b>{star}: OPEN — {fmts}{bell}")
+        elif d in published:
+            lines.append(f"👀 {fmt_date(d)}{star}: date published, no Doomsday yet")
+        else:
+            lines.append(f"⏳ {fmt_date(d)}{star}: not open yet")
+    buttons = [[{"text": "🔄 Check now", "callback_data": "cmd:check"}]]
+    return Notification(kind, _trim("\n".join(lines)), silent=True, buttons=buttons)
+
+
+def help_text() -> Notification:
+    text = (
+        "🤖 <b>Doomsday ticket monitor</b>\n"
+        "/status — current status for every watched date (no new site check)\n"
+        "/check — check District + BookMyShow right now (max once a minute)\n"
+        "/ack — stop reminders for all dates · /ack 25 — just one date\n"
+        "/help — this message\n\n"
+        "Replies can take up to ~1 min (a bit longer when a GitHub run hands over to the next)."
+    )
+    return Notification("INFO", text, silent=True)
+
+
+def checking() -> Notification:
+    return Notification("INFO", "🔍 Checking District + BookMyShow now…", silent=True)
+
+
+def heartbeat(cfg: Config, state: dict, now: datetime) -> Notification:
+    return status(cfg, state, now, header=f"💓 <b>Daily status</b> {now.strftime('%d %b')}", kind="HEARTBEAT")
