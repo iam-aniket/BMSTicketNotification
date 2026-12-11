@@ -1,0 +1,133 @@
+{
+  "dates": {
+    "2026-12-21": {
+      "alerted": true,
+      "escalation": {},
+      "first_seen_at": "2026-12-19T16:48:36+05:30",
+      "formats": [
+        "2D GOLD · English",
+        "2D · English",
+        "3D 4DX · English",
+        "3D GOLD · English",
+        "3D PLAYHOUSE · English",
+        "3D · English"
+      ],
+      "published_fyi": true,
+      "sites_confirmed": [
+        "bms",
+        "district"
+      ]
+    },
+    "2026-12-22": {
+      "alerted": true,
+      "escalation": {},
+      "first_seen_at": "2026-12-19T16:48:36+05:30",
+      "formats": [
+        "2D GOLD · English",
+        "2D · English",
+        "3D 4DX · English",
+        "3D GOLD · English",
+        "3D PLAYHOUSE · English",
+        "3D · English"
+      ],
+      "published_fyi": true,
+      "sites_confirmed": [
+        "bms",
+        "district"
+      ]
+    },
+    "2026-12-23": {
+      "alerted": true,
+      "escalation": {},
+      "first_seen_at": "2026-12-19T16:48:36+05:30",
+      "formats": [
+        "2D GOLD · English",
+        "2D · English",
+        "3D 4DX · English",
+        "3D GOLD · English",
+        "3D PLAYHOUSE · English",
+        "3D · English"
+      ],
+      "published_fyi": true,
+      "sites_confirmed": [
+        "bms",
+        "district"
+      ]
+    },
+    "2026-12-24": {
+      "alerted": false,
+      "escalation": {},
+      "first_seen_at": null,
+      "formats": [],
+      "published_fyi": true,
+      "sites_confirmed": []
+    },
+    "2026-12-25": {
+      "alerted": false,
+      "escalation": {},
+      "first_seen_at": null,
+      "formats": [],
+      "published_fyi": true,
+      "sites_confirmed": []
+    },
+    "2026-12-26": {
+      "alerted": false,
+      "escalation": {},
+      "first_seen_at": null,
+      "formats": [],
+      "published_fyi": true,
+      "sites_confirmed": []
+    },
+    "2026-12-27": {
+      "alerted": false,
+      "escalation": {},
+      "first_seen_at": null,
+      "formats": [],
+      "published_fyi": true,
+      "sites_confirmed": []
+    }
+  },
+  "ended": false,
+  "last_heartbeat_date": "2026-12-19",
+  "last_scrape_at": "2026-12-20T02:06:58+05:30",
+  "outbox": [],
+  "sites": {
+    "bms": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-20T02:06:58+05:30",
+      "open_dates": [
+        "2026-12-20",
+        "2026-12-21",
+        "2026-12-22",
+        "2026-12-23",
+        "2026-12-24",
+        "2026-12-25",
+        "2026-12-26",
+        "2026-12-27"
+      ]
+    },
+    "district": {
+      "consecutive_failures": 0,
+      "degraded_alerted": false,
+      "last_error_sig": null,
+      "last_ok_at": "2026-12-20T02:06:58+05:30",
+      "open_dates": [
+        "2026-12-20",
+        "2026-12-21",
+        "2026-12-22",
+        "2026-12-23",
+        "2026-12-24",
+        "2026-12-25",
+        "2026-12-26",
+        "2026-12-27"
+      ]
+    }
+  },
+  "started_at": "2026-12-11T20:56:24+05:30",
+  "telegram": {
+    "offset": 532662245
+  },
+  "version": 1
+}
