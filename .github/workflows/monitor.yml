@@ -38,7 +38,7 @@ permissions:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 58
+    timeout-minutes: 65   # 50-min loop + setup; concurrency prevents overlap
     steps:
       - uses: actions/checkout@v5
 
@@ -58,6 +58,8 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Start WARP + Tor egress
+        timeout-minutes: 9
+        continue-on-error: true   # monitor still runs (and alerts) even if egress setup fails
         run: bash scripts/gha-proxies.sh
 
       - name: Prepare state worktree (branch `state`)
