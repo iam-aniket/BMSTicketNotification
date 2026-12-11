@@ -23,6 +23,7 @@ from . import detector, messages as msg
 from .bms import BmsSite
 from .config import Config, expand_dates, load_config
 from .district import DistrictSite
+from .envfile import load_env_file
 from .github import disable_current_workflow
 from .http import SiteHttp
 from .models import Notification, SiteResult
@@ -217,6 +218,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.sites:
         cfg.sites = [s.strip().lower() for s in args.sites.split(",") if s.strip()]
 
+    load_env_file(Path(".env"), apply=True)  # local runs; on GitHub Actions secrets come from env
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chats = chat_ids_from_env(os.environ.get("TELEGRAM_CHAT_ID", ""))
     if not args.dry_run and not (token and chats):

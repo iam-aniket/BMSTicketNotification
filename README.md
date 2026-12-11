@@ -52,14 +52,21 @@ cron */10 (keep-alive) ─▶ Actions job (~50 min loop, one at a time via `conc
 
 ### 1. Create the Telegram bot
 1. In Telegram, open **@BotFather**, send `/newbot`, and copy the **token**.
-2. Open your new bot and press **Start**, or send it any message.
-3. Run these, replacing `<TOKEN>`:
+2. Save the token to `.env`, which is git-ignored and only readable by you. Paste the token at the
+   hidden prompt and press Enter:
    ```bash
-   curl -s "https://api.telegram.org/bot<TOKEN>/deleteWebhook"      # getUpdates needs no webhook
-   curl -s "https://api.telegram.org/bot<TOKEN>/getUpdates" | python3 -m json.tool | grep -A3 '"chat"'
+   cd BMSTicketNotification
+   printf 'Bot token: '; read -rs TOKEN; echo
+   printf 'TELEGRAM_BOT_TOKEN=%s\n' "$TOKEN" > .env && chmod 600 .env && unset TOKEN
    ```
-   The `"id"` under `"chat"` is your **chat ID**. For a group, add the bot to the group, send a
-   message there, and use the group's negative ID. Several IDs can be listed comma-separated.
+3. Run the setup helper (after the venv from step 2 below exists):
+   ```bash
+   .venv/bin/python -m monitor.setup_telegram
+   ```
+   It checks the token, then asks you to open `t.me/<your bot>` and tap **Start** or send "hi".
+   It saves your **chat ID** to `.env`, sends a test alert, and waits for you to tap ✅.
+   For a group instead: add the bot to the group, send a message there, and use the group's negative
+   ID. Several IDs can be listed comma-separated in `TELEGRAM_CHAT_ID`.
 4. Make the alerts impossible to miss:
    - Open the bot chat → **Notifications** → pick a loud custom sound.
    - Allow the bot through iOS Focus or Android Do Not Disturb.
@@ -72,9 +79,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 # Live dry run against dates that are already on sale (prints the alerts instead of sending them)
 .venv/bin/python -m monitor.main --once --dry-run --target-dates 2026-12-17..2026-12-20
 
-# Real Telegram test using a throwaway state file. Dec 19 is treated as a priority date,
-# so it gets the Acknowledge button. Leave it running for ~5 min to see reminders, then tap ✅.
-export TELEGRAM_BOT_TOKEN='123:abc' TELEGRAM_CHAT_ID='123456789'
+# Real Telegram test using a throwaway state file. The token and chat ID are read from .env.
+# Dec 19 is treated as a priority date, so it gets the Acknowledge button.
+# Leave it running for ~5 min to see reminders, then tap ✅.
 .venv/bin/python -m monitor.main --state /tmp/test_state.json \
   --target-dates 2026-12-19 --priority-dates 2026-12-19 --duration 5m
 ```
