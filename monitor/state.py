@@ -18,6 +18,7 @@ DEFAULT_STATE = {
     "last_scrape_at": None,
     "last_heartbeat_date": None,
     "telegram": {"offset": 0},
+    "outbox": [],
     "dates": {},
     "sites": {},
 }

@@ -108,6 +108,15 @@ after `end_at` (Dec 27, 23:59 IST).
 **State:** `state.json` lives on the `state` branch and is committed only when something changes.
 To start fresh, delete that branch.
 
+### 4. Optional: dead-man switch (free)
+If GitHub Actions stalls entirely, the monitor can't tell you. To cover that:
+1. Create a free check at [healthchecks.io](https://healthchecks.io) with **period 5 min** and
+   **grace 15 min**.
+2. Add its **Telegram integration**.
+3. Save the ping URL (`https://hc-ping.com/<uuid>`) as the repo secret `HEALTHCHECK_URL`.
+
+Every cycle pings it, or pings `/fail` when both sites fail, so you're told whenever pings stop.
+
 ## Configuration (`config.yaml`)
 
 | Key | Default | Meaning |

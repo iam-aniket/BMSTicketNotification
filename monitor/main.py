@@ -17,6 +17,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from curl_cffi import requests as curl_requests
+
 from . import detector, messages as msg
 from .bms import BmsSite
 from .config import Config, expand_dates, load_config
@@ -60,10 +62,30 @@ class Runner:
         self.meaningful = False  # state change worth a git push
 
     # -- helpers -----------------------------------------------------------
+    RETRY_KINDS = {"OPENED", "NEW_FORMAT", "SITE_DEGRADED"}
+
     def send(self, notes: List[Notification]) -> None:
         for n in notes:
-            self.tg.send(n)
             self.meaningful = True
+            if not self.tg.send(n) and n.kind in self.RETRY_KINDS:
+                # Never lose an opening alert to a Telegram/network hiccup: retry every tick.
+                self.state.setdefault("outbox", []).append(
+                    {"kind": n.kind, "text": n.text, "silent": n.silent, "buttons": n.buttons, "date": n.date}
+                )
+                log(f"telegram: queued {n.kind} for retry")
+
+    def flush_outbox(self) -> None:
+        box = list(self.state.get("outbox") or [])
+        if not box:
+            return
+        delivered = 0
+        while box and self.tg.send(Notification(**box[0])):  # stop at first failure: Telegram is likely down
+            box.pop(0)
+            delivered += 1
+        if delivered:
+            self.meaningful = True
+            log(f"telegram: outbox delivered {delivered}, pending {len(box)}")
+        self.state["outbox"] = box[-30:]
 
     def persist(self, final: bool = False) -> None:
         changed = self.store.save(self.state)
@@ -95,6 +117,17 @@ class Runner:
         notes = detector.detect(self.cfg, self.state, results, now_ist())
         self.state["last_scrape_at"] = ts(now_ist())
         self.send(notes)
+        self.ping_healthcheck(all_failed=not any(r.ok for r in results.values()))
+
+    def ping_healthcheck(self, all_failed: bool) -> None:
+        """Optional dead-man switch (e.g. healthchecks.io): alerts you if pings stop arriving."""
+        url = os.environ.get("HEALTHCHECK_URL", "").strip()
+        if not url or self.args.dry_run:
+            return
+        try:
+            curl_requests.get(url.rstrip("/") + ("/fail" if all_failed else ""), timeout=10)
+        except Exception as exc:
+            log(f"healthcheck: ping failed ({type(exc).__name__})")
 
     def poll_telegram(self, wait: float) -> None:
         offset = int((self.state.get("telegram") or {}).get("offset") or 0)
@@ -135,6 +168,7 @@ class Runner:
             if now > self.cfg.end_at:
                 self.finish_window()
                 break
+            self.flush_outbox()
             if now >= next_scrape:
                 self.cycle()
                 jitter = random.uniform(-self.cfg.jitter_s, self.cfg.jitter_s)
