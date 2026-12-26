@@ -33,7 +33,7 @@ concurrency:
 
 permissions:
   contents: write   # push state.json to the `state` branch
-  actions: write    # auto-disable this workflow after the monitoring window
+  actions: write    # queue the next run; switch the workflows off on a full stop
 
 jobs:
   monitor:
@@ -41,26 +41,6 @@ jobs:
     timeout-minutes: 65   # 50-min loop + setup; concurrency prevents overlap
     steps:
       - uses: actions/checkout@v5
-
-      # Self-chaining: queue the next run now so it starts the moment this one ends, even if
-      # GitHub delays or drops cron events. `concurrency` keeps at most one run pending.
-      - name: Queue the next run
-        if: ${{ !inputs.dry_run && !inputs.once }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run monitor.yml --ref "${{ github.ref_name }}" || echo "::warning::could not queue next run"
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - run: pip install -r requirements.txt
-
-      - name: Start WARP + Tor egress
-        timeout-minutes: 9
-        continue-on-error: true   # monitor still runs (and alerts) even if egress setup fails
-        run: bash scripts/gha-proxies.sh
 
       - name: Prepare state worktree (branch `state`)
         if: ${{ !inputs.dry_run }}
@@ -76,7 +56,44 @@ jobs:
             git -C .state rm -rfq . || true
           fi
 
+      # After "Stop completely" in Telegram, runs started by the timer or by an earlier run exit
+      # here. Only a person clicking "Run workflow" starts the bot again.
+      - name: Exit if stopped from Telegram
+        id: gate
+        env:
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]' }}
+        run: |
+          stopped=$(jq -r '.stopped_at // empty' .state/state.json 2>/dev/null || true)
+          if [ -n "$stopped" ] && [ "$BY_HAND" != "true" ]; then
+            echo "Stopped from Telegram at $stopped; use Run workflow to start again."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Self-chaining: queue the next run now so it starts the moment this one ends, even if
+      # GitHub delays or drops cron events. `concurrency` keeps at most one run pending.
+      - name: Queue the next run
+        if: ${{ !inputs.dry_run && !inputs.once && steps.gate.outputs.skip != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run monitor.yml --ref "${{ github.ref_name }}" || echo "::warning::could not queue next run"
+
+      - uses: actions/setup-python@v6
+        if: ${{ steps.gate.outputs.skip != 'true' }}
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+        if: ${{ steps.gate.outputs.skip != 'true' }}
+
+      - name: Start WARP + Tor egress
+        if: ${{ steps.gate.outputs.skip != 'true' }}
+        timeout-minutes: 9
+        continue-on-error: true   # monitor still runs (and alerts) even if egress setup fails
+        run: bash scripts/gha-proxies.sh
+
       - name: Run monitor
+        if: ${{ steps.gate.outputs.skip != 'true' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

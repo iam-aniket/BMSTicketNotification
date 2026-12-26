@@ -22,6 +22,7 @@ from .envfile import load_env_file
 from .models import Notification
 from .state import now_ist, parse_ts
 from .telegram import Telegram, chat_ids_from_env
+from .watch import apply_watch
 
 STALE_MIN = 25          # 5-min scrape cadence + 10-min heartbeat push + slack
 LOUD_UNTIL_MIN = 70     # loud alerts while the outage is fresh, then quieter reminders
@@ -34,15 +35,21 @@ def evaluate(state: Optional[dict], now: datetime, end_at: datetime) -> Tuple[Op
         return None, True
     if state is None:
         return "has never reported (no state on the `state` branch)", False
-    if state.get("ended"):
+    if state.get("stopped_at") or state.get("idle_since"):
         return None, True
-    last = parse_ts(state.get("last_scrape_at"))
+    if state.get("paused_at"):
+        # No checks while paused, but the bot must still be there to hear "Resume".
+        last = parse_ts(state.get("alive_at") or state["paused_at"])
+        text = "is paused and has stopped listening"
+    else:
+        last = parse_ts(state.get("last_scrape_at"))
+        text = "has not checked the sites"
     if last is None:
         return "has not completed a single check yet", False
     stale = (now - last).total_seconds() / 60
     if stale < STALE_MIN:
         return None, True
-    text = f"has not checked the sites for {int(stale)} min (last check {last.strftime('%d %b %H:%M')} IST)"
+    text += f" for {int(stale)} min (last seen {last.strftime('%d %b %H:%M')} IST)"
     if stale < LOUD_UNTIL_MIN:
         return text, False
     # Long outage: one quiet reminder per QUIET_EVERY_MIN window (cron runs every ~20 min).
@@ -57,9 +64,9 @@ def main(argv=None) -> int:
     p.add_argument("--test-message", action="store_true", help="send a silent 'watchdog connected' message")
     args = p.parse_args(argv)
 
-    cfg = load_config(args.config)
     path = Path(args.state)
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.stat().st_size else None
+    cfg = apply_watch(load_config(args.config), (state or {}).get("watch"))
     problem, silent = evaluate(state, now_ist(), cfg.end_at)
     load_env_file(Path(".env"), apply=True)
     tg = Telegram(

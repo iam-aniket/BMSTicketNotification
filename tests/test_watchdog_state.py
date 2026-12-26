@@ -12,13 +12,20 @@ END = ist(2026, 12, 27, 23, 59)
 
 
 def st(minutes_ago):
-    return {"last_scrape_at": ts(NOW - timedelta(minutes=minutes_ago)), "ended": False}
+    return {"last_scrape_at": ts(NOW - timedelta(minutes=minutes_ago))}
 
 
 def test_watchdog_healthy_and_window_over():
     assert evaluate(st(6), NOW, END) == (None, True)
     assert evaluate(st(600), END + timedelta(minutes=1), END) == (None, True)
-    assert evaluate({**st(600), "ended": True}, NOW, END) == (None, True)
+    assert evaluate({**st(600), "idle_since": ts(NOW)}, NOW, END) == (None, True)
+    assert evaluate({**st(600), "stopped_at": ts(NOW)}, NOW, END) == (None, True)
+
+
+def test_watchdog_while_paused_only_checks_the_bot_is_alive():
+    paused = {**st(600), "paused_at": ts(NOW - timedelta(hours=9))}
+    assert evaluate({**paused, "alive_at": ts(NOW - timedelta(minutes=8))}, NOW, END) == (None, True)
+    assert "paused" in evaluate({**paused, "alive_at": ts(NOW - timedelta(minutes=40))}, NOW, END)[0]
 
 
 def test_watchdog_loud_then_quiet_reminders():

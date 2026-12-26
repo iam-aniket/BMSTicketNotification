@@ -6,9 +6,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import yaml
+
+from .titles import title_matches
 
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 
@@ -39,6 +41,20 @@ class Config:
     fail_cycles_before_alert: int = 3
     heartbeat_hour_ist: int = 9
     end_at: datetime = field(default_factory=lambda: datetime(2026, 12, 27, 23, 59, 59, tzinfo=IST))
+    idle_stop_hours: int = 48
+    # Set only for watches created with /new (see watch.py):
+    match_title: str = ""              # exact-title matching instead of name_regex
+    any_theatre: bool = False          # check the movie's city-wide pages instead of one theatre
+    district_movie_slug: str = ""
+    bms_event_code: str = ""
+    bms_movie_slug: str = ""
+    venue_map: Dict[str, str] = field(default_factory=dict)  # BMS venue code -> District cinema id
+
+    def title_ok(self, title) -> bool:
+        title = str(title or "")
+        if self.match_title:
+            return title_matches(self.match_title, title)
+        return bool(self.name_regex.search(title))
 
     def is_priority(self, d: str) -> bool:
         return d in self.priority_dates
@@ -59,6 +75,21 @@ class Config:
             f"https://in.bookmyshow.com/cinemas/{self.bms_city}/{self.bms_slug}"
             f"/buytickets/{self.bms_code}/{d.replace('-', '')}"
         )
+
+    def district_movie_url(self, d: str, language_group: str = "") -> str:
+        group = f"frmtid={language_group}&" if language_group else ""
+        return f"https://www.district.in/movies/{self.district_movie_slug}?{group}fromdate={d}"
+
+    def bms_movie_url(self, d: str, event_code: str = "") -> str:
+        return (
+            f"https://in.bookmyshow.com/movies/{self.bms_city}/{self.bms_movie_slug or 'movie'}"
+            f"/buytickets/{event_code or self.bms_event_code}/{d.replace('-', '')}"
+        )
+
+    def booking_url(self, site: str, d: str) -> str:
+        if self.any_theatre:
+            return self.district_movie_url(d) if site == "district" else self.bms_movie_url(d)
+        return self.district_url(d) if site == "district" else self.bms_url(d)
 
 
 def _iso(d) -> str:
@@ -113,6 +144,7 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         fail_cycles_before_alert=int(health.get("fail_cycles_before_alert", 3)),
         heartbeat_hour_ist=int(health.get("heartbeat_hour_ist", 9)),
         end_at=parse_end_at(raw.get("end_at", "2026-12-27T23:59:59+05:30")),
+        idle_stop_hours=int(raw.get("idle_stop_hours", 48)),
     )
 
 

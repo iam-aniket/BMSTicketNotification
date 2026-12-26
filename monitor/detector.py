@@ -20,7 +20,8 @@ def _health(cfg: Config, state: dict, res: SiteResult, now: datetime) -> List[No
         if ss["consecutive_failures"] >= cfg.fail_cycles_before_alert and (
             not ss["degraded_alerted"] or ss["last_error_sig"] != sig
         ):
-            out.append(msg.degraded(res.site, res.error or "unknown", ss["consecutive_failures"]))
+            out.append(msg.degraded(res.site, res.error or "unknown", ss["consecutive_failures"],
+                                    has_other=len(cfg.sites) > 1))
             ss["degraded_alerted"] = True
             ss["last_error_sig"] = sig
         return out
@@ -46,6 +47,8 @@ def detect(cfg: Config, state: dict, results: Dict[str, SiteResult], now: dateti
         found = {s: shows for s, shows in checked.items() if shows}
         ds = date_state(state, d)
         if not found:
+            if cfg.any_theatre:
+                continue
             if not ds["alerted"] and not ds["published_fyi"]:
                 out.append(msg.date_published(cfg, d, checked.keys()))
                 ds["published_fyi"] = True
@@ -57,6 +60,8 @@ def detect(cfg: Config, state: dict, results: Dict[str, SiteResult], now: dateti
             escalate = cfg.is_priority(d)
             out.append(msg.opened(cfg, d, found, escalate))
             ds.update(alerted=True, first_seen_at=ts(now), sites_confirmed=sorted(found), formats=keys)
+            if cfg.any_theatre:
+                ds["theatres"] = sorted({s.cinema_key for s in shows})
             if escalate:
                 ds["escalation"] = {
                     "active": True, "started_at": ts(now), "last_sent_at": ts(now), "count": 1, "acked_at": None,
@@ -64,6 +69,16 @@ def detect(cfg: Config, state: dict, results: Dict[str, SiteResult], now: dateti
             continue
 
         new_keys = [k for k in keys if k not in ds["formats"]]
+        if cfg.any_theatre:
+            # Theatres join one by one across the city: one silent message per date and cycle.
+            known = set(ds.get("theatres") or [])
+            fresh = [s for s in shows if s.cinema_key not in known or s.key in new_keys]
+            if fresh:
+                out.append(msg.more_theatres(cfg, d, fresh, new_keys, known))
+                ds["theatres"] = sorted(known | {s.cinema_key for s in fresh})
+                ds["formats"] = sorted(set(ds["formats"]) | set(new_keys))
+            ds["sites_confirmed"] = sorted(set(ds["sites_confirmed"]) | set(found))
+            continue
         if new_keys:
             out.append(msg.new_formats(cfg, d, new_keys, shows))
             ds["formats"] = sorted(set(ds["formats"]) | set(new_keys))
@@ -118,7 +133,8 @@ def _resolve_ack_dates(state: dict, arg: str) -> List[str]:
     return [d for d in active if d == arg or d.endswith(f"-{arg.zfill(2)}")]
 
 
-COMMANDS = ("status", "check", "help")
+COMMANDS = ("status", "check", "new", "pause", "resume", "stop", "cancel", "help")
+BUTTON_COMMANDS = COMMANDS + ("stopnow",)  # the confirm button only: typing /stop always asks first
 
 
 def _command(text: str) -> Tuple[str, str]:
@@ -135,7 +151,8 @@ def apply_updates(
     """Process Telegram updates from allowed chats.
 
     Returns (immediate replies, callback_query_ids_to_answer, requested commands), where
-    commands are unique names from COMMANDS ('status', 'check', 'help') for the runner to handle.
+    commands are unique names from BUTTON_COMMANDS for the runner to handle. Setup buttons ("w:...")
+    and plain text are left to wizard.events().
     """
     replies: List[Notification] = []
     callbacks: List[str] = []
@@ -160,7 +177,7 @@ def apply_updates(
                 dates = _resolve_ack_dates(state, data[4:])
                 _ack(state, dates, now)
                 replies.append(msg.ack_confirm(dates))
-            elif data.startswith("cmd:") and data[4:] in COMMANDS:
+            elif data.startswith("cmd:") and data[4:] in BUTTON_COMMANDS:
                 want(data[4:])
             continue
         message = upd.get("message") or {}

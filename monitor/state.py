@@ -14,7 +14,12 @@ from .config import IST
 DEFAULT_STATE = {
     "version": 1,
     "started_at": None,
-    "ended": False,
+    "watch": None,          # chosen with /new; None = config.yaml
+    "setup": None,          # /new in progress
+    "paused_at": None,
+    "idle_since": None,     # the watch window is over; waiting for /new
+    "stopped_at": None,     # full stop: only a manual "Run workflow" starts it again
+    "alive_at": None,       # heartbeat that also ticks while paused
     "last_scrape_at": None,
     "last_heartbeat_date": None,
     "telegram": {"offset": 0},

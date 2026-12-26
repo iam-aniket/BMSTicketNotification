@@ -1,4 +1,4 @@
-"""Minimal Telegram Bot API client (sendMessage, getUpdates, answerCallbackQuery)."""
+"""Minimal Telegram Bot API client (sendMessage, editMessageText, getUpdates, answerCallbackQuery)."""
 
 from __future__ import annotations
 
@@ -42,14 +42,15 @@ class Telegram:
             body.setdefault("error_code", resp.status_code)
         return body
 
-    def send(self, n: Notification) -> bool:
+    def send(self, n: Notification, chat_id: Optional[str] = None) -> bool:
+        """Send to every configured chat, or only to `chat_id`."""
         if self.dry_run or not self.token:
             plain = re.sub(r"<[^>]+>", "", n.text)
             btns = " | ".join(b["text"] for row in n.buttons for b in row)
             self.log(f"[dry-run {n.kind}{' silent' if n.silent else ''}]\n{plain}" + (f"\n  [{btns}]" if btns else ""))
             return True
         ok_all = True
-        for chat in self.chat_ids:
+        for chat in [chat_id] if chat_id else self.chat_ids:
             payload = {
                 "chat_id": chat,
                 "text": n.text,
@@ -61,6 +62,21 @@ class Telegram:
                 payload["reply_markup"] = {"inline_keyboard": n.buttons}
             ok_all &= self._send_one(payload, n.kind)
         return ok_all
+
+    def edit(self, n: Notification, chat_id: str, message_id: int) -> bool:
+        """Replace a message in place (setup screens). False if it can't be edited any more."""
+        if not self.can_poll:
+            return False
+        payload = {
+            "chat_id": chat_id, "message_id": message_id, "text": n.text, "parse_mode": "HTML",
+            "disable_web_page_preview": True, "reply_markup": {"inline_keyboard": n.buttons},
+        }
+        try:
+            body = self._call("editMessageText", payload)
+        except RuntimeError as exc:
+            self.log(f"telegram: edit failed: {exc}")
+            return False
+        return bool(body.get("ok")) or "not modified" in str(body.get("description"))
 
     def _send_one(self, payload: dict, kind: str) -> bool:
         for attempt in range(3):

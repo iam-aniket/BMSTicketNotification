@@ -53,6 +53,8 @@ class Show:
     seats_total: Optional[int] = None
     min_price: Optional[float] = None
     sort_key: str = ""        # e.g. "2026-12-25T18:10" for ordering
+    cinema: str = ""          # any-theatre mode only: theatre name
+    cinema_key: str = ""      # ... and an id that is the same on both sites
 
     @property
     def format_label(self) -> str:
@@ -75,6 +77,13 @@ class DatePage:
     @property
     def is_requested_open(self) -> bool:
         return self.actual == self.requested and self.requested in self.open_dates
+
+
+@dataclass
+class CityPage(DatePage):
+    """A movie's city-wide page for one language (District) or format (BMS)."""
+    variant: str = ""                                    # the language group / event code rendered
+    variants: List[str] = field(default_factory=list)    # every one the movie has
 
 
 @dataclass

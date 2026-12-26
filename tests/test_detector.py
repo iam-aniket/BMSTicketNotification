@@ -153,7 +153,7 @@ def test_status_message_lists_every_upcoming_date(cfg):
     text = n.text
     assert "Mon, 21 Dec" not in text                      # past date hidden
     assert "Tue, 22 Dec" in text and "not open yet" in text
-    assert "Wed, 23 Dec" in text and "no Doomsday yet" in text
+    assert "Wed, 23 Dec" in text and "movie not listed yet" in text
     assert "Fri, 25 Dec</b> ⭐: OPEN" in text and "awaiting /ack" in text
     assert "3 min ago" in text and "Next check: ~10:03" in text
     assert "BookMyShow ⚠️ failing (4×)" in text
